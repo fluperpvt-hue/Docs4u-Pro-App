@@ -1,20 +1,19 @@
 package com.doc4u.pro.core.utils
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.MediaStore
 import android.provider.OpenableColumns
-import java.io.FileOutputStream
+import android.util.Log
+import android.webkit.MimeTypeMap
+import android.widget.Toast
+import androidx.core.content.FileProvider
 import com.doc4u.pro.core.model.FileItem
 import com.doc4u.pro.core.model.FileType
-import org.apache.poi.ss.usermodel.DataFormatter
-import org.apache.poi.ss.usermodel.WorkbookFactory
-import org.apache.poi.sl.usermodel.SlideShowFactory
-import org.apache.poi.sl.usermodel.TextShape
-import org.apache.poi.xwpf.usermodel.XWPFDocument
 import java.io.File
-import java.io.FileInputStream
-import java.lang.StringBuilder
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -22,69 +21,6 @@ import kotlin.math.log10
 import kotlin.math.pow
 
 object FileUtils {
-
-    fun extractTextFromDocx(path: String): String {
-        return try {
-            val fis = FileInputStream(path)
-            val document = XWPFDocument(fis)
-            val paragraphs = document.paragraphs
-            val text = paragraphs.joinToString("\n") { it.text }
-            document.close()
-            fis.close()
-            text
-        } catch (e: Exception) {
-            e.printStackTrace()
-            "Error extracting text from DOCX"
-        }
-    }
-
-    fun extractTextFromXlsx(path: String): String {
-        return try {
-            val fis = FileInputStream(path)
-            val workbook = WorkbookFactory.create(fis)
-            val sb = StringBuilder()
-            val formatter = DataFormatter()
-            for (i in 0 until workbook.numberOfSheets) {
-                val sheet = workbook.getSheetAt(i)
-                sb.append("Sheet: ${sheet.sheetName}\n")
-                for (row in sheet) {
-                    for (cell in row) {
-                        sb.append(formatter.formatCellValue(cell)).append("\t")
-                    }
-                    sb.append("\n")
-                }
-                sb.append("\n")
-            }
-            workbook.close()
-            fis.close()
-            sb.toString()
-        } catch (e: Exception) {
-            e.printStackTrace()
-            "Error extracting text from Excel"
-        }
-    }
-
-    fun extractTextFromPptx(path: String): String {
-        return try {
-            val fis = FileInputStream(path)
-            val ppt = SlideShowFactory.create(fis)
-            val sb = StringBuilder()
-            for (slide in ppt.slides) {
-                for (shape in slide.shapes) {
-                    if (shape is TextShape<*, *>) {
-                        sb.append(shape.text).append("\n")
-                    }
-                }
-                sb.append("\n--- Slide ${slide.slideNumber} ---\n\n")
-            }
-            ppt.close()
-            fis.close()
-            sb.toString()
-        } catch (e: Exception) {
-            e.printStackTrace()
-            "Error extracting text from PowerPoint"
-        }
-    }
 
     fun getFileItemFromUri(context: Context, uri: Uri): FileItem? {
         return try {
@@ -256,9 +192,61 @@ object FileUtils {
             mimeType.contains("excel") || mimeType.contains("spreadsheet") || path.endsWith(".xls", true) || path.endsWith(".xlsx", true) -> FileType.EXCEL
             mimeType.contains("powerpoint") || mimeType.contains("presentation") || path.endsWith(".ppt", true) || path.endsWith(".pptx", true) -> FileType.PPT
             mimeType == "text/plain" || path.endsWith(".txt", true) -> FileType.TXT
-            mimeType.startsWith("image/") -> FileType.IMAGE
+            mimeType.startsWith("image/") || path.endsWith(".jpg", true) || path.endsWith(".jpeg", true) || 
+                    path.endsWith(".png", true) || path.endsWith(".webp", true) || 
+                    path.endsWith(".gif", true) || path.endsWith(".bmp", true) -> FileType.IMAGE
             File(path).isDirectory -> FileType.FOLDER
             else -> FileType.ALL
+        }
+    }
+
+    fun getMimeType(path: String): String {
+        val extension = path.substringAfterLast(".").lowercase()
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+        if (mime != null) return mime
+
+        return when (extension) {
+            "pdf" -> "application/pdf"
+            "doc" -> "application/msword"
+            "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            "xls" -> "application/vnd.ms-excel"
+            "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            "ppt" -> "application/vnd.ms-powerpoint"
+            "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            "txt" -> "text/plain"
+            "jpg", "jpeg", "png", "webp" -> "image/*"
+            else -> "application/*"
+        }
+    }
+
+    fun openFileExternally(context: Context, fileItem: FileItem) {
+        val file = File(fileItem.path)
+        if (!file.exists()) {
+            Toast.makeText(context, "File does not exist: ${fileItem.path}", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        try {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.provider",
+                file
+            )
+
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, getMimeType(fileItem.path))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+
+            val chooser = Intent.createChooser(intent, "Open with")
+            context.startActivity(chooser)
+        } catch (e: ActivityNotFoundException) {
+            Log.e("FileUtils", "No app found to open file: ${fileItem.path}", e)
+            Toast.makeText(context, "No app found to open this file", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Log.e("FileUtils", "Error opening file: ${fileItem.path}", e)
+            Toast.makeText(context, "Error: ${e.javaClass.simpleName} - ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 

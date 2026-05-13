@@ -39,6 +39,8 @@ import android.content.Intent
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -161,14 +163,28 @@ fun DocumentDetailsScreen(
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
 
-                            Image(
-                                painter = painterResource(id = R.drawable.logo),
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(Color.Black),
-                                contentScale = ContentScale.Crop
-                            )
+                            if (file?.type == FileType.IMAGE) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(LocalContext.current)
+                                        .data(File(file?.path ?: ""))
+                                        .crossfade(true)
+                                        .build(),
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Image(
+                                    painter = painterResource(id = R.drawable.logo),
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
 
                             Row(
                                 modifier = Modifier
@@ -350,7 +366,14 @@ fun DocumentDetailsScreen(
 
 
                 Button(
-                    onClick = onOpenDocument,
+                    onClick = {
+                        file?.let { currentFile ->
+                            viewModel.handleFileOpen(context, currentFile) {
+                                // Callback for internal viewer
+                                onOpenDocument()
+                            }
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -363,6 +386,13 @@ fun DocumentDetailsScreen(
                         defaultElevation = 4.dp
                     )
                 ) {
+                    val buttonText = when (file?.type) {
+                        FileType.PDF -> "View PDF"
+                        FileType.IMAGE -> "View Image"
+                        FileType.TXT -> "Read Text"
+                        else -> "Open in Office App"
+                    }
+
                     Row(verticalAlignment = Alignment.CenterVertically) {
 
                         Icon(
@@ -374,7 +404,7 @@ fun DocumentDetailsScreen(
                         Spacer(modifier = Modifier.width(12.dp))
 
                         Text(
-                            "Open Document",
+                            buttonText,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )

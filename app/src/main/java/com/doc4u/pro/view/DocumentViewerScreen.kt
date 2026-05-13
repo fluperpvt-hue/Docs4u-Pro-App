@@ -39,7 +39,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,11 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
-import coil.request.CachePolicy
-import coil.request.ImageRequest
 import com.doc4u.pro.core.model.FileType
-import com.doc4u.pro.core.utils.FileUtils
 import com.doc4u.pro.view.components.PdfViewer
 import com.doc4u.pro.view.components.ZoomableImage
 import com.doc4u.pro.viewmodel.HomeViewModel
@@ -70,8 +65,13 @@ fun DocumentViewerScreen(
     val fileItem by viewModel.selectedFile.collectAsStateWithLifecycle()
     val currentFileList by viewModel.currentFileList.collectAsStateWithLifecycle()
 
-    val imageFiles = remember(currentFileList) {
-        currentFileList.filter { it.type == FileType.IMAGE }
+    val imageFiles = remember(currentFileList, fileItem) {
+        val list = currentFileList.filter { it.type == FileType.IMAGE }
+        if (fileItem != null && fileItem!!.type == FileType.IMAGE && list.none { it.path == fileItem!!.path }) {
+            listOf(fileItem!!) + list
+        } else {
+            list
+        }
     }
 
     val initialImageIndex = remember(fileItem, imageFiles) {
@@ -203,102 +203,11 @@ fun DocumentViewerScreen(
 
                     FileType.TXT -> {
 
-                        val text by produceState(
-                            initialValue = "Loading...",
-                            key1 = item.path
-                        ) {
-
-                            value = try {
+                        val text = remember(item.path) {
+                            try {
                                 File(item.path).readText()
                             } catch (e: Exception) {
                                 "Unable to read file"
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(16.dp)
-                        ) {
-
-                            Text(
-                                text = text,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
-
-                    FileType.WORD -> {
-
-                        val text by produceState(
-                            initialValue = "Loading document...",
-                            key1 = item.path
-                        ) {
-
-                            value = try {
-                                FileUtils.extractTextFromDocx(item.path)
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                                "Unable to read document"
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(16.dp)
-                        ) {
-
-                            Text(
-                                text = text,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
-
-                    FileType.EXCEL -> {
-
-                        val text by produceState(
-                            initialValue = "Loading spreadsheet...",
-                            key1 = item.path
-                        ) {
-
-                            value = try {
-                                FileUtils.extractTextFromXlsx(item.path)
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                                "Unable to read spreadsheet"
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(16.dp)
-                        ) {
-
-                            Text(
-                                text = text,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
-
-                    FileType.PPT -> {
-
-                        val text by produceState(
-                            initialValue = "Loading presentation...",
-                            key1 = item.path
-                        ) {
-
-                            value = try {
-                                FileUtils.extractTextFromPptx(item.path)
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                                "Unable to read presentation"
                             }
                         }
 
@@ -437,35 +346,3 @@ fun DocumentViewerScreen(
         }
     }
 }
-
-
-/*
-@Composable
-fun ZoomableImage(
-    file: File
-) {
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black),
-
-        contentAlignment = Alignment.Center
-    ) {
-
-        AsyncImage(
-            model = ImageRequest.Builder(
-                androidx.compose.ui.platform.LocalContext.current
-            )
-                .data(file)
-                .crossfade(true)
-                .memoryCachePolicy(CachePolicy.ENABLED)
-                .diskCachePolicy(CachePolicy.ENABLED)
-                .build(),
-
-            contentDescription = null,
-
-            modifier = Modifier.fillMaxSize()
-        )
-    }
-}*/

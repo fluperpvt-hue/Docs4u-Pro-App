@@ -81,31 +81,6 @@ dependencies {
 
     // PDF Viewer
     implementation("com.github.mhiew:android-pdf-viewer:3.2.0-beta.3")
-    
-
-    // Apache POI
-   /* implementation(libs.poi)
-    implementation(libs.poi.ooxml)*/
-
-    implementation("org.apache.poi:poi:5.2.5")
-    implementation("org.apache.poi:poi-ooxml:5.2.5")
-
-    implementation("org.apache.commons:commons-compress:1.26.1")
-    implementation("commons-io:commons-io:2.15.1")
-    implementation("com.github.virtuald:curvesapi:1.08")
-
-    /*
-     // Apache POI core
-    implementation("org.apache.poi:poi:5.2.5")
-
-    // For .xlsx support
-    implementation("org.apache.poi:poi-ooxml:5.2.5")
-
-    // Required for Android compatibility
-    implementation("org.apache.commons:commons-compress:1.26.1")
-    implementation("commons-io:commons-io:2.15.1")
-
-    */
 
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

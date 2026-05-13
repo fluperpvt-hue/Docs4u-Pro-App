@@ -6,6 +6,7 @@ import com.doc4u.pro.core.model.FileItem
 import com.doc4u.pro.core.model.FileType
 import com.doc4u.pro.core.repository.FileRepository
 import com.doc4u.pro.core.utils.FileUtils
+import android.content.Context
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
@@ -169,6 +170,23 @@ class HomeViewModel @Inject constructor(
         _selectedFile.value = file
         if (list.isNotEmpty()) {
             _currentFileList.value = list
+        }
+    }
+
+    fun handleFileOpen(context: Context, fileItem: FileItem, navigateToViewer: () -> Unit) {
+        when (fileItem.type) {
+            FileType.PDF, FileType.IMAGE, FileType.TXT -> {
+                // These types are handled by our internal DocumentViewerScreen
+                navigateToViewer()
+            }
+            FileType.WORD, FileType.EXCEL, FileType.PPT -> {
+                // Office files are opened externally
+                FileUtils.openFileExternally(context, fileItem)
+            }
+            else -> {
+                // Default to external chooser for unknown types
+                FileUtils.openFileExternally(context, fileItem)
+            }
         }
     }
 

@@ -2,13 +2,12 @@ package com.doc4u.pro.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
 import com.doc4u.pro.core.model.FileItem
 import com.doc4u.pro.view.DocumentDetailsScreen
 import com.doc4u.pro.view.DocumentViewerScreen
@@ -18,13 +17,10 @@ import com.doc4u.pro.view.OnboardingScreen
 import com.doc4u.pro.view.SearchScreen
 import com.doc4u.pro.view.SplashScreen
 import com.doc4u.pro.viewmodel.HomeViewModel
-import androidx.navigation.NavType
-import androidx.navigation.navArgument
-import androidx.hilt.navigation.compose.hiltViewModel
 
 @Composable
 fun SetupNavGraph(
-    navController: NavHostController, 
+    navController: NavHostController,
     initialFile: FileItem? = null,
     onIntentHandled: () -> Unit = {}
 ) {
