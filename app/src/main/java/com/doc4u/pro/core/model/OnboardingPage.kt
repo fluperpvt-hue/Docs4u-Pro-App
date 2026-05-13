@@ -1,4 +1,4 @@
-package com.doc4u.pro.model
+package com.doc4u.pro.core.model
 
 import androidx.annotation.DrawableRes
 

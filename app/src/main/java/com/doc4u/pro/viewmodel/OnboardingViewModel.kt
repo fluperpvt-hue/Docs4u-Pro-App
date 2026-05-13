@@ -2,12 +2,16 @@ package com.doc4u.pro.viewmodel
 
 import androidx.lifecycle.ViewModel
 import com.doc4u.pro.R
-import com.doc4u.pro.model.OnboardingPage
+import com.doc4u.pro.core.model.OnboardingPage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class OnboardingViewModel : ViewModel() {
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+
+@HiltViewModel
+class OnboardingViewModel @Inject constructor() : ViewModel() {
     private val _pages = MutableStateFlow(
         listOf(
             OnboardingPage(

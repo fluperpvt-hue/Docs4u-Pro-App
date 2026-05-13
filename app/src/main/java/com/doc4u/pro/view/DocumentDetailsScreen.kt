@@ -2,6 +2,7 @@ package com.doc4u.pro.view
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -12,9 +13,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -23,15 +29,82 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.doc4u.pro.R
+import com.doc4u.pro.core.model.FileType
 import com.doc4u.pro.ui.theme.Doc4uProTheme
+import com.doc4u.pro.viewmodel.HomeViewModel
+
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import androidx.hilt.navigation.compose.hiltViewModel
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DocumentDetailsScreen(
     onBack: () -> Unit,
-    onOpenDocument: () -> Unit
+    onOpenDocument: () -> Unit,
+    viewModel: HomeViewModel = hiltViewModel()
 ) {
+    val file by viewModel.selectedFile.collectAsState()
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    if (showRenameDialog && file != null) {
+        var newName by remember { mutableStateOf(file!!.name) }
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            title = { Text("Rename File") },
+            text = {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = { Text("File Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.renameFile(file!!, newName)
+                    showRenameDialog = false
+                }) {
+                    Text("Rename")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showDeleteDialog && file != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = { Text("Delete File") },
+            text = { Text("Are you sure you want to delete ${file!!.name}?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteFile(file!!)
+                    showDeleteDialog = false
+                    onBack()
+                }) {
+                    Text("Delete", color = Color.Red)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -114,7 +187,16 @@ fun DocumentDetailsScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        Icons.Default.PictureAsPdf,
+                                        imageVector = when (file?.type) {
+                                            FileType.PDF -> Icons.Default.PictureAsPdf
+                                            FileType.WORD -> Icons.Default.Description
+                                            FileType.EXCEL -> Icons.Default.TableChart
+                                            FileType.PPT -> Icons.Default.Slideshow
+                                            FileType.IMAGE -> Icons.Default.Image
+                                            FileType.TXT -> Icons.Default.Article
+                                            FileType.FOLDER -> Icons.Default.Folder
+                                            else -> Icons.Default.InsertDriveFile
+                                        },
                                         contentDescription = null,
                                         tint = Color.White,
                                         modifier = Modifier.size(18.dp)
@@ -124,7 +206,7 @@ fun DocumentDetailsScreen(
                                 Spacer(modifier = Modifier.width(12.dp))
 
                                 Text(
-                                    "Annual_Report_2023.pdf",
+                                    file?.name ?: "Unknown File",
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 16.sp
@@ -163,13 +245,13 @@ fun DocumentDetailsScreen(
                                 InfoCard(
                                     Modifier.weight(1f),
                                     "FILE SIZE",
-                                    "2.4 MB"
+                                    file?.size ?: "0 B"
                                 )
 
                                 InfoCard(
                                     Modifier.weight(1f),
                                     "MODIFIED",
-                                    "Oct 12, 2023"
+                                    file?.date ?: "Unknown"
                                 )
                             }
 
@@ -187,7 +269,7 @@ fun DocumentDetailsScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
 
                                 Text(
-                                    "Internal Storage > Documents > Reports",
+                                    file?.path ?: "Unknown path",
                                     color = Color.Gray,
                                     fontSize = 12.sp
                                 )
@@ -203,19 +285,29 @@ fun DocumentDetailsScreen(
                     ) {
 
                         ActionCard(
-                            Modifier.weight(1f),
+                            Modifier.weight(1f).clickable { showRenameDialog = true },
                             "Rename",
                             Icons.Default.Edit
                         )
 
                         ActionCard(
-                            Modifier.weight(1f),
+                            Modifier.weight(1f).clickable { 
+                                file?.let { f ->
+                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", File(f.path))
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = context.contentResolver.getType(uri) ?: "application/*"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "Share File"))
+                                }
+                            },
                             "Share",
                             Icons.Default.Share
                         )
 
                         ActionCard(
-                            Modifier.weight(1f),
+                            Modifier.weight(1f).clickable { /* Move logic - requires folder picker */ },
                             "Move",
                             Icons.Default.MoveToInbox
                         )
@@ -230,13 +322,22 @@ fun DocumentDetailsScreen(
                     ) {
 
                         ActionCard(
-                            Modifier.weight(1f),
+                            Modifier.weight(1f).clickable { 
+                                file?.let { f ->
+                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", File(f.path))
+                                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(uri, context.contentResolver.getType(uri) ?: "application/*")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "Open with"))
+                                }
+                            },
                             "Open with",
                             Icons.Default.OpenInNew
                         )
 
                         ActionCard(
-                            Modifier.weight(1f),
+                            Modifier.weight(1f).clickable { showDeleteDialog = true },
                             "Delete",
                             Icons.Default.Delete
                         )

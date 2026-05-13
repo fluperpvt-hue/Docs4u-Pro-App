@@ -1,10 +1,10 @@
 package com.doc4u.pro.view
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -16,13 +16,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.doc4u.pro.model.FileItem
-import com.doc4u.pro.model.FileType
-import com.doc4u.pro.ui.theme.Doc4uProTheme
+import com.doc4u.pro.core.model.FileItem
+import com.doc4u.pro.core.model.FileType
 import com.doc4u.pro.viewmodel.HomeViewModel
 
 import androidx.compose.foundation.text.BasicTextField
@@ -31,47 +29,62 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 
+import androidx.hilt.navigation.compose.hiltViewModel
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(
     onBack: () -> Unit,
-    viewModel: HomeViewModel = viewModel()
+    onFileClick: (FileItem) -> Unit,
+    viewModel: HomeViewModel = hiltViewModel()
 ) {
     val searchHistory by viewModel.searchHistory.collectAsState()
-    val searchResults by viewModel.searchResults.collectAsState()
+    val searchResults by viewModel.searchResultsUI.collectAsState()
+    val isLoading by viewModel.isLoading.collectAsState()
     var searchText by remember { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+    LaunchedEffect(searchText) {
+        if (searchText.isNotEmpty()) {
+            viewModel.searchFiles(searchText)
+        }
     }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        "All Documents",
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { }) {
-                        Icon(
-                            Icons.Default.Stars,
-                            contentDescription = "Premium",
-                            tint = Color(0xFFC62828)
+            Column {
+                TopAppBar(
+                    title = {
+                        Text(
+                            "All Documents",
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleLarge
                         )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFFFFF9F9))
-            )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { }) {
+                            Icon(
+                                Icons.Default.Stars,
+                                contentDescription = "Premium",
+                                tint = Color(0xFFC62828)
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFFFFF9F9))
+                )
+                if (isLoading) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Color(0xFFC62828),
+                        trackColor = Color(0xFFFFEBEE)
+                    )
+                }
+            }
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
@@ -214,7 +227,10 @@ fun SearchScreen(
                 }
 
                 items(searchResults) { file ->
-                    SearchFileListItem(file)
+                    SearchFileListItem(file, onClick = { 
+                        viewModel.setSelectedFile(file, searchResults)
+                        onFileClick(file) 
+                    })
                 }
             }
         }
@@ -222,10 +238,11 @@ fun SearchScreen(
 }
 
 @Composable
-fun SearchFileListItem(file: FileItem) {
+fun SearchFileListItem(file: FileItem, onClick: () -> Unit) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable { onClick() }
             .padding(horizontal = 16.dp, vertical = 6.dp),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -253,6 +270,7 @@ fun SearchFileListItem(file: FileItem) {
                         FileType.IMAGE -> Icons.Default.Image
                         FileType.TXT -> Icons.Default.Article
                         FileType.FOLDER -> Icons.Default.Folder
+                        FileType.ALL -> Icons.Default.InsertDriveFile
                     },
                     contentDescription = null,
                     tint = file.type.color,

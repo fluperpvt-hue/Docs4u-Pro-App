@@ -1,74 +1,232 @@
 package com.doc4u.pro.viewmodel
 
 import androidx.lifecycle.ViewModel
-import com.doc4u.pro.model.FileItem
-import com.doc4u.pro.model.FileType
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import androidx.lifecycle.viewModelScope
+import com.doc4u.pro.core.model.FileItem
+import com.doc4u.pro.core.model.FileType
+import com.doc4u.pro.core.repository.FileRepository
+import com.doc4u.pro.core.utils.FileUtils
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import javax.inject.Inject
 
-class HomeViewModel : ViewModel() {
-    private val _recentFiles = MutableStateFlow(
-        listOf(
-            FileItem("IMG-20260511-WA0008.jpg", "May 11, 2026", "2.4 MB", FileType.IMAGE),
-            FileItem("Backup-codes-tausifali701.txt", "2 hours ago", "12 KB", FileType.TXT),
-            FileItem("Demo PPT.pptx", "Yesterday", "15.8 MB", FileType.PPT),
-            FileItem("october mumbai.xlsx", "Oct 14", "840 KB", FileType.EXCEL),
-            FileItem("Zishan Resum.docx", "Oct 12", "1.2 MB", FileType.WORD)
-        )
-    )
-    val recentFiles: StateFlow<List<FileItem>> = _recentFiles.asStateFlow()
+@HiltViewModel
+class HomeViewModel @Inject constructor(
+    private val repository: FileRepository
+) : ViewModel() {
+
+    private val _allFiles = MutableStateFlow<List<FileItem>>(emptyList())
+    private val _bookmarkedPaths = MutableStateFlow<Set<String>>(emptySet())
+    private val _currentDirectoryFiles = MutableStateFlow<List<FileItem>>(emptyList())
+    private val _searchResults = MutableStateFlow<List<FileItem>>(emptyList())
+    private val _sortBy = MutableStateFlow("date") // "name", "date", "size"
+    val sortBy: StateFlow<String> = _sortBy.asStateFlow()
+
+    // Derived state for the UI - Always synced with bookmarks
+    val recentFiles: StateFlow<List<FileItem>> = combine(_allFiles, _bookmarkedPaths) { all, bookmarks ->
+        all.map { it.copy(isBookmarked = bookmarks.contains(it.path)) }.take(20)
+    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val bookmarkedFiles: StateFlow<List<FileItem>> = combine(_allFiles, _bookmarkedPaths) { all, bookmarks ->
+        all.filter { bookmarks.contains(it.path) }.map { it.copy(isBookmarked = true) }
+    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val filesByType: StateFlow<Map<FileType, List<FileItem>>> = combine(_allFiles, _bookmarkedPaths) { all, bookmarks ->
+        all.map { it.copy(isBookmarked = bookmarks.contains(it.path)) }.groupBy { it.type }
+    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
+
+    val currentDirectoryFilesUI: StateFlow<List<FileItem>> = combine(_currentDirectoryFiles, _bookmarkedPaths, _sortBy) { files, bookmarks, sort ->
+        val updated = files.map { it.copy(isBookmarked = bookmarks.contains(it.path)) }
+        when (sort) {
+            "name" -> updated.sortedBy { it.name.lowercase() }
+            "size" -> updated.sortedByDescending { it.size }
+            else -> updated.sortedByDescending { it.lastModified }
+        }
+    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val searchResultsUI: StateFlow<List<FileItem>> = combine(_searchResults, _bookmarkedPaths, _sortBy) { results, bookmarks, sort ->
+        val updated = results.map { it.copy(isBookmarked = bookmarks.contains(it.path)) }
+        when (sort) {
+            "name" -> updated.sortedBy { it.name.lowercase() }
+            "size" -> updated.sortedByDescending { it.size }
+            else -> updated.sortedByDescending { it.lastModified }
+        }
+    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    private val _currentPath = MutableStateFlow(FileUtils.getRootPath())
+    val currentPath: StateFlow<String> = _currentPath.asStateFlow()
 
     private val _searchHistory = MutableStateFlow(
         listOf("Project_Final_v2.pdf", "Tax returns 2023", "invoice_apple_store")
     )
     val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
 
-    private val _searchResults = MutableStateFlow(
-        listOf(
-            FileItem("Quarterly_Report_Q4.pdf", "OCT 12, 2023", "2.4 MB", FileType.PDF),
-            FileItem("Meeting_Minutes_Draft.docx", "YESTERDAY", "456 KB", FileType.WORD),
-            FileItem("Identity_Card_Scan.jpg", "2 HOURS AGO", "1.1 MB", FileType.IMAGE),
-            FileItem("Budget_Planning_FY24.xlsx", "MAR 01, 2024", "890 KB", FileType.EXCEL)
-        )
-    )
-    val searchResults: StateFlow<List<FileItem>> = _searchResults.asStateFlow()
+    private val _isLoading = MutableStateFlow(false)
+    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    private val _selectedFile = MutableStateFlow<FileItem?>(null)
+    val selectedFile: StateFlow<FileItem?> = combine(_selectedFile, _bookmarkedPaths) { file, bookmarks ->
+        file?.copy(isBookmarked = bookmarks.contains(file.path))
+    }.stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    private val _currentFileList = MutableStateFlow<List<FileItem>>(emptyList())
+    val currentFileList: StateFlow<List<FileItem>> = combine(_currentFileList, _bookmarkedPaths) { list, bookmarks ->
+        list.map { it.copy(isBookmarked = bookmarks.contains(it.path)) }
+    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    private val _selectedFiles = MutableStateFlow<Set<String>>(emptySet())
+    val selectedFiles: StateFlow<Set<String>> = _selectedFiles.asStateFlow()
+
+    private val _isMultiSelectMode = MutableStateFlow(false)
+    val isMultiSelectMode: StateFlow<Boolean> = _isMultiSelectMode.asStateFlow()
+
+    init {
+        refreshFiles()
+        navigateToDirectory(FileUtils.getRootPath())
+        observeBookmarks()
+    }
+
+    private fun observeBookmarks() {
+        repository.getBookmarkedFiles()
+            .onEach { bookmarks ->
+                _bookmarkedPaths.value = bookmarks.map { it.path }.toSet()
+            }.launchIn(viewModelScope)
+    }
+
+    fun refreshFiles() {
+        viewModelScope.launch {
+            _isLoading.value = true
+            repository.getAllFiles(FileType.ALL).collect { allFiles ->
+                _allFiles.value = allFiles
+                _isLoading.value = false
+            }
+        }
+    }
+
+    fun navigateToDirectory(path: String) {
+        _currentPath.value = path
+        viewModelScope.launch {
+            repository.getFilesByPath(path).collect { files ->
+                _currentDirectoryFiles.value = files
+            }
+        }
+    }
+
+    fun navigateBack(): Boolean {
+        val current = File(_currentPath.value)
+        val parent = current.parentFile
+        val rootPath = FileUtils.getRootPath()
+        return if (parent != null && (current.absolutePath != rootPath)) {
+            navigateToDirectory(parent.absolutePath)
+            true
+        } else {
+            false
+        }
+    }
+
+    fun toggleBookmark(fileItem: FileItem) {
+        viewModelScope.launch {
+            repository.toggleBookmark(fileItem)
+        }
+    }
 
     fun clearSearchHistory() {
         _searchHistory.value = emptyList()
     }
 
     fun getFilesByType(type: FileType): List<FileItem> {
-        // In a real app, this would filter from a complete list or database
-        return when (type) {
-            FileType.PDF -> listOf(
-                FileItem("Annual_Report_2023.pdf", "05/11/2026", "10.8 KB", FileType.PDF),
-                FileItem("User guide.pdf", "05/11/2026", "2.5 MB", FileType.PDF),
-                FileItem("CC Payment_3861.pdf", "05/11/2026", "229.6 KB", FileType.PDF),
-                FileItem("HINDI.pdf", "05/08/2026", "146.6 MB", FileType.PDF),
-                FileItem("MATH.pdf", "05/08/2026", "132.7 MB", FileType.PDF),
-                FileItem("Civics.pdf", "05/08/2026", "130.4 MB", FileType.PDF),
-                FileItem("HOME SCIENCE.pdf", "05/08/2026", "129.3 MB", FileType.PDF)
-            )
-            FileType.WORD -> listOf(
-                FileItem("Zishan Resum.docx", "Oct 12", "1.2 MB", FileType.WORD),
-                FileItem("Meeting_Minutes.docx", "Yesterday", "456 KB", FileType.WORD)
-            )
-            FileType.EXCEL -> listOf(
-                FileItem("october mumbai.xlsx", "Oct 14", "840 KB", FileType.EXCEL),
-                FileItem("Budget_Planning.xlsx", "Mar 01", "890 KB", FileType.EXCEL)
-            )
-            FileType.PPT -> listOf(
-                FileItem("Demo PPT.pptx", "Yesterday", "15.8 MB", FileType.PPT)
-            )
-            FileType.IMAGE -> listOf(
-                FileItem("IMG-20260511-WA0008.jpg", "May 11, 2026", "2.4 MB", FileType.IMAGE),
-                FileItem("Identity_Card.jpg", "2 hours ago", "1.1 MB", FileType.IMAGE)
-            )
-            FileType.TXT -> listOf(
-                FileItem("Backup-codes.txt", "2 hours ago", "12 KB", FileType.TXT)
-            )
-            FileType.FOLDER -> emptyList()
+        val files = if (type == FileType.ALL) {
+            _allFiles.value
+        } else {
+            _allFiles.value.filter { it.type == type }
+        }
+        
+        val bookmarks = _bookmarkedPaths.value
+        val updated = files.map { it.copy(isBookmarked = bookmarks.contains(it.path)) }
+
+        return when (_sortBy.value) {
+            "name" -> updated.sortedBy { it.name.lowercase() }
+            "size" -> updated.sortedByDescending { it.size }
+            else -> updated.sortedByDescending { it.lastModified }
+        }
+    }
+
+    fun setSortBy(sort: String) {
+        _sortBy.value = sort
+    }
+
+    fun searchFiles(query: String) {
+        viewModelScope.launch {
+            _searchResults.value = _allFiles.value.filter { it.name.contains(query, ignoreCase = true) }
+        }
+    }
+
+    fun setSelectedFile(file: FileItem, list: List<FileItem> = emptyList()) {
+        _selectedFile.value = file
+        if (list.isNotEmpty()) {
+            _currentFileList.value = list
+        }
+    }
+
+    fun renameFile(file: FileItem, newName: String) {
+        viewModelScope.launch {
+            repository.renameFile(file, newName).onSuccess {
+                refreshFiles()
+                navigateToDirectory(_currentPath.value)
+                if (_selectedFile.value?.path == file.path) {
+                    val newPath = File(File(file.path).parent, newName).absolutePath
+                    _selectedFile.value = file.copy(name = newName, path = newPath)
+                }
+            }
+        }
+    }
+
+    fun deleteFile(file: FileItem) {
+        viewModelScope.launch {
+            repository.deleteFile(file).onSuccess {
+                refreshFiles()
+                navigateToDirectory(_currentPath.value)
+            }
+        }
+    }
+
+    fun toggleFileSelection(path: String) {
+        val current = _selectedFiles.value.toMutableSet()
+        if (current.contains(path)) {
+            current.remove(path)
+        } else {
+            current.add(path)
+        }
+        _selectedFiles.value = current
+        _isMultiSelectMode.value = current.isNotEmpty()
+    }
+
+    fun clearSelection() {
+        _selectedFiles.value = emptySet()
+        _isMultiSelectMode.value = false
+    }
+
+    fun deleteSelectedFiles() {
+        viewModelScope.launch {
+            _selectedFiles.value.forEach { path ->
+                repository.deleteFile(FileItem(path = path, name = "", date = "", size = "", type = FileType.ALL))
+            }
+            clearSelection()
+            refreshFiles()
+            navigateToDirectory(_currentPath.value)
+        }
+    }
+
+    fun createFolder(folderName: String) {
+        viewModelScope.launch {
+            repository.createFolder(_currentPath.value, folderName).onSuccess {
+                refreshFiles()
+                navigateToDirectory(_currentPath.value)
+            }
         }
     }
 }

@@ -10,14 +10,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.doc4u.pro.core.model.FileItem
+import com.doc4u.pro.viewmodel.HomeViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
-    onFileClick: () -> Unit,
+    onFileClick: (FileItem) -> Unit,
     onSearchClick: () -> Unit,
-    onCategoryClick: (String) -> Unit
+    onCategoryClick: (String) -> Unit,
+    viewModel: HomeViewModel = hiltViewModel()
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val titles = listOf("All Documents", "Tools", "Settings")
@@ -118,7 +121,8 @@ fun MainScreen(
                 0 -> HomeScreen(
                     onFileClick = onFileClick,
                     onSearchClick = onSearchClick,
-                    onCategoryClick = onCategoryClick
+                    onCategoryClick = onCategoryClick,
+                    viewModel = viewModel
                 )
                 1 -> ToolsScreen()
                 2 -> SettingsScreen()
